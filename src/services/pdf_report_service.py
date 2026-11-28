@@ -519,6 +519,47 @@ class PdfReportService:
                 ]))
                 story.append(KeepTogether([t_finding, Spacer(1, 6)]))
 
+        # 5.5. ANEXO TÉCNICO: SNIPPETS Y PARCHES DE REMEDIACIÓN PERSONALIZADOS
+        custom_snippets = audit_data.get("custom_snippets") or []
+        if custom_snippets:
+            sec_counter += 1
+            story.append(Spacer(1, 6))
+            story.append(Paragraph(f"{sec_counter}. Anexo Técnico: Snippets y Parches de Remediación Personalizados", h2_style))
+            code_style = ParagraphStyle(
+                "CodeBlock",
+                parent=cell_style,
+                fontName="Courier",
+                fontSize=7.2,
+                leading=9.5,
+                textColor=colors.HexColor("#0F172A"),
+                splitLongWords=1,
+            )
+            for sn in custom_snippets:
+                sn_title = escape(str(sn.get("title", "Parche de remediación")))
+                sn_desc = escape(str(sn.get("description", "")))
+                sn_prio = escape(str(sn.get("priority", "ALTA")))
+                sn_code_html = escape(str(sn.get("code", ""))).replace("\n", "<br/>").replace("  ", "&nbsp;&nbsp;")
+
+                snippet_table = Table(
+                    [
+                        [Paragraph(f"<b>[{sn_prio}] {sn_title}</b><br/><font color='#475569'>{sn_desc}</font>", cell_style)],
+                        [Paragraph(sn_code_html, code_style)],
+                    ],
+                    colWidths=[540],
+                )
+                snippet_table.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#F1F5F9")),
+                    ("BACKGROUND", (0, 1), (0, 1), colors.HexColor("#F8FAFC")),
+                    ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
+                    ("LINELEFT", (0, 0), (0, -1), 3, colors.HexColor("#0284C7")),
+                    ("LINEBELOW", (0, 0), (0, 0), 0.5, colors.HexColor("#CBD5E1")),
+                    ("TOPPADDING", (0, 0), (-1, -1), 5),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+                ]))
+                story.append(KeepTogether([snippet_table, Spacer(1, 6)]))
+
         # 6. DESCARGO DE RESPONSABILIDAD LEGAL (AC-SEC-01)
         story.append(Spacer(1, 8))
         disclaimer_text = (

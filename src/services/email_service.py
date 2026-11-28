@@ -7,10 +7,11 @@ Soporta:
 - Modo graceful fallback para entornos locales sin servidor SMTP activo (no rompe el worker).
 """
 
+import html as html_lib
 import logging
 import os
 from email.message import EmailMessage
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional
 
 import aiosmtplib
 
@@ -37,6 +38,7 @@ class EmailService:
         findings_count: int,
         download_url: Optional[str] = None,
         comparison: Optional[Dict[str, Any]] = None,
+        custom_snippets: Optional[List[Dict[str, Any]]] = None,
     ) -> str:
         """Genera el HTML del correo con la identidad visual de DataCheck.cl y comparativa evolutiva."""
         verdict_colors = {
@@ -106,6 +108,22 @@ class EmailService:
             else ""
         )
 
+        quick_patch_html = ""
+        if custom_snippets:
+            primary = custom_snippets[0]
+            p_title = html_lib.escape(str(primary.get("title", "Parche prioritario de remediación")))
+            p_desc = html_lib.escape(str(primary.get("description", "")))
+            p_code = html_lib.escape(str(primary.get("code", ""))[:1200])
+            quick_patch_html = (
+                "<div class='snippet-box' style='background:rgba(11,15,25,0.75); border:1px solid rgba(2,132,199,0.4); "
+                "border-left:3px solid #0EA5E9; padding:14px; border-radius:8px; margin-top:16px;'>"
+                f"<p style='margin:0 0 6px 0; color:#38BDF8; font-weight:700;'>⚡ Acción Rápida — {p_title}</p>"
+                f"<p style='margin:0 0 10px 0; font-size:12px; color:#CBD5E1;'>{p_desc}</p>"
+                f"<pre style='margin:0; padding:10px; background:#090D16; color:#E2E8F0; border-radius:6px; "
+                f"font-family:Consolas,monospace; font-size:11px; white-space:pre-wrap; word-break:break-word;'>{p_code}</pre>"
+                "</div>"
+            )
+
         if os.path.exists(TEMPLATE_PATH):
             with open(TEMPLATE_PATH, "r", encoding="utf-8") as f:
                 template = f.read()
@@ -124,6 +142,7 @@ class EmailService:
                 .replace("{{transition_status}}", transition_status)
                 .replace("{{transition_label}}", transition_label)
                 .replace("{{trackers_diff_html}}", trackers_diff_html)
+                .replace("{{quick_patch_html}}", quick_patch_html)
                 .replace("{{download_button_html}}", download_button_html)
             )
 
@@ -150,6 +169,7 @@ class EmailService:
         pdf_bytes: Optional[bytes] = None,
         download_url: Optional[str] = None,
         comparison: Optional[Dict[str, Any]] = None,
+        custom_snippets: Optional[List[Dict[str, Any]]] = None,
     ) -> bool:
         """
         Despacha el correo de notificación por SMTP asíncrono con el PDF adjunto.
@@ -166,6 +186,7 @@ class EmailService:
             findings_count=findings_count,
             download_url=download_url,
             comparison=comparison,
+            custom_snippets=custom_snippets,
         )
 
         message = EmailMessage()

@@ -23,7 +23,7 @@
             } catch (e) {}
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=2.9">
+    <link rel="stylesheet" href="style.css?v=3.0">
 </head>
 <body>
     <!-- Íconos (estilo Lucide) -->
@@ -60,6 +60,7 @@
                 <img class="brand-logo logo-dark" src="img/datacheck-logo-dark.png" alt="DataCheck.cl" width="174" height="46">
             </a>
             <nav class="nav">
+                <a href="#directorio">Sitios auditados</a>
                 <a href="#criterios">Qué se revisa</a>
                 <a href="#marcador">Botón del navegador</a>
                 <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Cambiar a tema oscuro" title="Cambiar a tema oscuro">
@@ -174,6 +175,15 @@
                     <div id="flow-limitations" class="flow-limitations"></div>
                 </div>
 
+                <!-- Snippets y Parches de Remediación Personalizados -->
+                <div id="custom-snippets-section" class="consent-section" hidden>
+                    <div class="consent-head">
+                        <h3>Parches de Remediación Personalizados (Listos para Copiar)</h3>
+                        <span id="custom-snippets-badge" class="badge tone-info"></span>
+                    </div>
+                    <div id="custom-snippets-content" class="snippets-list"></div>
+                </div>
+
                 <div class="findings">
                     <div class="findings-head">
                         <h3>Hallazgos</h3>
@@ -251,6 +261,85 @@
             </p>
         </section>
 
+        <!-- Directorio Público de Sitios Auditados -->
+        <section id="directorio" class="section">
+            <div class="panel">
+                <div class="directory-header">
+                    <div>
+                        <h2>Sitios auditados</h2>
+                        <p class="muted section-lead">
+                            Directorio público de dominios evaluados por DataCheck.cl y métricas agregadas de cumplimiento en Chile.
+                        </p>
+                    </div>
+                    <button type="button" id="dir-refresh-btn" class="btn-ghost">
+                        <svg class="icon" width="16" height="16"><use href="#i-refresh"/></svg>
+                        <span>Actualizar</span>
+                    </button>
+                </div>
+
+                <div class="directory-kpis" aria-label="Estadísticas agregadas">
+                    <div class="directory-kpi">
+                        <span class="kpi-label">Sitios auditados</span>
+                        <strong id="dir-kpi-total" class="kpi-value">—</strong>
+                    </div>
+                    <div class="directory-kpi">
+                        <span class="kpi-label">Tasa de cumplimiento</span>
+                        <strong id="dir-kpi-compliance" class="kpi-value">—</strong>
+                    </div>
+                    <div class="directory-kpi">
+                        <span class="kpi-label">Top rastreadores detectados</span>
+                        <div id="dir-kpi-trackers" class="kpi-trackers muted small">Cargando...</div>
+                    </div>
+                </div>
+
+                <div class="directory-toolbar">
+                    <div class="directory-filter-group">
+                        <label for="dir-verdict-filter" class="small muted">Dictamen:</label>
+                        <select id="dir-verdict-filter" class="dir-select">
+                            <option value="ALL">Todos</option>
+                            <option value="APROBADO">Aprobado</option>
+                            <option value="CON_OBSERVACIONES">Con observaciones</option>
+                            <option value="RECHAZADO">Rechazado</option>
+                        </select>
+                    </div>
+                    <div class="directory-filter-group">
+                        <label for="dir-sort-select" class="small muted">Ordenar por:</label>
+                        <select id="dir-sort-select" class="dir-select">
+                            <option value="most_audited">Más auditados</option>
+                            <option value="recent">Más recientes</option>
+                            <option value="highest_score">Mayor puntaje</option>
+                            <option value="lowest_score">Menor puntaje</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="directory-table-wrap">
+                    <table class="directory-table">
+                        <thead>
+                            <tr>
+                                <th>Dominio</th>
+                                <th>Último dictamen</th>
+                                <th>Puntaje</th>
+                                <th>Rastreadores</th>
+                                <th>Auditorías</th>
+                                <th>Última revisión</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody id="dir-table-body">
+                            <tr><td colspan="7" class="muted" style="text-align:center; padding: 20px;">Cargando directorio público...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div id="dir-pagination" class="directory-pagination" hidden>
+                    <button type="button" id="dir-prev-btn" class="btn-ghost" disabled>Anterior</button>
+                    <span id="dir-page-info" class="small muted"></span>
+                    <button type="button" id="dir-next-btn" class="btn-ghost" disabled>Siguiente</button>
+                </div>
+            </div>
+        </section>
+
         <!-- Qué se revisa -->
         <section id="criterios" class="section">
             <div class="panel">
@@ -307,6 +396,7 @@
                 <nav class="footer-col" aria-label="Producto">
                     <h3>Producto</h3>
                     <a href="#inicio">Escáner</a>
+                    <a href="#directorio">Sitios auditados</a>
                     <a href="#criterios">Qué se revisa</a>
                     <a href="#marcador">Botón del navegador</a>
                 </nav>
@@ -330,6 +420,6 @@
         </div>
     </footer>
 
-    <script src="app.js?v=2.9"></script>
+    <script src="app.js?v=3.0"></script>
 </body>
 </html>

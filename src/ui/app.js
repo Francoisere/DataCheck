@@ -776,6 +776,51 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    function renderCustomSnippets(data) {
+        const sec = $("custom-snippets-section");
+        const badge = $("custom-snippets-badge");
+        const box = $("custom-snippets-content");
+        if (!sec || !box) return;
+
+        const snippets = data.custom_snippets || [];
+        if (!snippets.length) {
+            sec.hidden = true;
+            box.innerHTML = "";
+            return;
+        }
+
+        sec.hidden = false;
+        if (badge) {
+            badge.className = "badge tone-info";
+            badge.textContent = `${snippets.length} ${snippets.length === 1 ? "parche" : "parches"}`;
+        }
+
+        box.innerHTML = snippets.map((sn) => {
+            const prioTone = sn.priority === "ALTA" ? "fail" : "warn";
+            const affected = (sn.affected_items || []).slice(0, 6).map(
+                (it) => `<span class="consent-pill" style="font-size:12px;">${esc(it)}</span>`
+            ).join(" ");
+            return `
+                <div class="snippet-card">
+                    <div class="snippet-head">
+                        <div>
+                            <div class="snippet-title-row">
+                                <span class="badge tone-${prioTone}" style="font-size:11px;">${esc(sn.priority || "ALTA")}</span>
+                                <h4>${esc(sn.title)}</h4>
+                            </div>
+                            <p class="muted small" style="margin-top:4px;">${esc(sn.description)}</p>
+                            ${affected ? `<div class="consent-pills-list" style="margin-top:6px;">${affected}</div>` : ""}
+                        </div>
+                        <button type="button" class="btn-copy-ticket btn-copy-snippet" title="Copiar parche al portapapeles">
+                            Copiar parche
+                        </button>
+                    </div>
+                    <pre class="ticket-content snippet-code"><code>${esc(sn.code)}</code></pre>
+                </div>
+            `;
+        }).join("");
+    }
+
     function renderFindingCardHtml(f, isFlow = false) {
         const t = FINDING_TONE[f.status] || "info";
         const pilarText = isFlow ? `Etapa: ${esc(f.stage_label)}` : esc(pilarName(f.pilar));
@@ -894,6 +939,8 @@ document.addEventListener("DOMContentLoaded", () => {
         renderComparisonAndHistory(data);
         renderConsentBanner(data);
         renderResponsibleParty(data);
+        renderCustomSnippets(data);
+        if (typeof loadPublicDirectory === "function") loadPublicDirectory();
 
         const list = $("findings-list");
         if (data.findings && data.findings.length) {
@@ -1204,7 +1251,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const copyBtn = e.target.closest(".btn-copy-ticket");
         if (copyBtn) {
-            const ticketCard = copyBtn.closest(".ticket");
+            const ticketCard = copyBtn.closest(".ticket, .snippet-card");
             const codeEl = ticketCard ? ticketCard.querySelector(".ticket-content") : null;
             const textToCopy = codeEl ? codeEl.innerText : "";
             if (textToCopy) {
@@ -1220,6 +1267,16 @@ document.addEventListener("DOMContentLoaded", () => {
                     copyBtn.textContent = "Error al copiar";
                 });
             }
+            return;
+        }
+
+        const dirScanBtn = e.target.closest(".btn-dir-scan");
+        if (dirScanBtn && dirScanBtn.dataset.domain) {
+            const target = "https://" + dirScanBtn.dataset.domain;
+            urlInput.value = target;
+            updateButton();
+            window.scrollTo({ top: 0, behavior: "smooth" });
+            scan(target);
         }
     });
 
@@ -1271,4 +1328,115 @@ document.addEventListener("DOMContentLoaded", () => {
         updateButton();
         setTimeout(() => scan(queryUrl), 300);
     }
+
+    /* ---------- Directorio Público de Sitios Auditados ---------- */
+
+    let dirOffset = 0;
+    const DIR_LIMIT = 10;
+
+    async function loadPublicDirectory() {
+        const tbody = $("dir-table-body");
+        if (!tbody) return;
+
+        const verdictEl = $("dir-verdict-filter");
+        const sortEl = $("dir-sort-select");
+        const verdict = verdictEl ? verdictEl.value : "ALL";
+        const sort = sortEl ? sortEl.value : "most_audited";
+
+        try {
+            const res = await fetch(
+                `/api/v1/public/directory?verdict=${encodeURIComponent(verdict)}&sort=${encodeURIComponent(sort)}&limit=${DIR_LIMIT}&offset=${dirOffset}`
+            );
+            if (!res.ok) throw new Error("No se pudo cargar el directorio público.");
+            const data = await res.json();
+            const stats = data.stats || {};
+
+            const kpiTotal = $("dir-kpi-total");
+            const kpiComp = $("dir-kpi-compliance");
+            const kpiTrackers = $("dir-kpi-trackers");
+            if (kpiTotal) kpiTotal.textContent = stats.total_sites_audited ?? 0;
+            if (kpiComp) kpiComp.textContent = `${stats.compliance_rate_percent ?? 0}%`;
+            if (kpiTrackers) {
+                const tops = stats.top_trackers || [];
+                kpiTrackers.innerHTML = tops.length
+                    ? tops.map((t) => `<span class="consent-pill" style="font-size:12px;">${esc(t)}</span>`).join(" ")
+                    : '<span class="muted small">Sin rastreadores registrados aún</span>';
+            }
+
+            const items = data.items || [];
+            if (!items.length) {
+                tbody.innerHTML = '<tr><td colspan="7" class="muted" style="text-align:center; padding: 20px;">No hay sitios registrados para el filtro seleccionado.</td></tr>';
+            } else {
+                tbody.innerHTML = items.map((it) => {
+                    const tone = toneOf(it.latest_verdict);
+                    const dt = it.last_audited_at
+                        ? new Date(it.last_audited_at).toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short" })
+                        : "—";
+                    return `
+                        <tr>
+                            <td><strong>${esc(it.domain)}</strong></td>
+                            <td><span class="badge tone-${tone}" style="font-size:11px;">${esc(prettify(it.latest_verdict))}</span></td>
+                            <td><strong>${esc(it.latest_score)}</strong>/100</td>
+                            <td>${esc(it.detected_trackers_count)}</td>
+                            <td>${esc(it.audit_count)}</td>
+                            <td class="muted small">${esc(dt)}</td>
+                            <td>
+                                <button type="button" class="btn-ghost btn-dir-scan" data-domain="${esc(it.domain)}" style="height:30px; padding:0 10px; font-size:12px;">
+                                    Auditar
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                }).join("");
+            }
+
+            const pag = $("dir-pagination");
+            const prevBtn = $("dir-prev-btn");
+            const nextBtn = $("dir-next-btn");
+            const pageInfo = $("dir-page-info");
+            const total = data.total_items || 0;
+            if (pag) {
+                pag.hidden = total <= DIR_LIMIT;
+                if (prevBtn) prevBtn.disabled = dirOffset <= 0;
+                if (nextBtn) nextBtn.disabled = dirOffset + DIR_LIMIT >= total;
+                if (pageInfo) {
+                    const from = total ? dirOffset + 1 : 0;
+                    const to = Math.min(dirOffset + DIR_LIMIT, total);
+                    pageInfo.textContent = `Mostrando ${from}–${to} de ${total} sitios`;
+                }
+            }
+        } catch (err) {
+            tbody.innerHTML = '<tr><td colspan="7" class="muted" style="text-align:center; padding: 20px;">No se pudo consultar el directorio público en este momento.</td></tr>';
+        }
+    }
+
+    if ($("dir-verdict-filter")) {
+        $("dir-verdict-filter").addEventListener("change", () => {
+            dirOffset = 0;
+            loadPublicDirectory();
+        });
+    }
+    if ($("dir-sort-select")) {
+        $("dir-sort-select").addEventListener("change", () => {
+            dirOffset = 0;
+            loadPublicDirectory();
+        });
+    }
+    if ($("dir-refresh-btn")) {
+        $("dir-refresh-btn").addEventListener("click", loadPublicDirectory);
+    }
+    if ($("dir-prev-btn")) {
+        $("dir-prev-btn").addEventListener("click", () => {
+            dirOffset = Math.max(0, dirOffset - DIR_LIMIT);
+            loadPublicDirectory();
+        });
+    }
+    if ($("dir-next-btn")) {
+        $("dir-next-btn").addEventListener("click", () => {
+            dirOffset += DIR_LIMIT;
+            loadPublicDirectory();
+        });
+    }
+
+    loadPublicDirectory();
 });

@@ -18,6 +18,7 @@ from typing import Dict, Any
 from src.db.session import get_db_session
 from src.db.models import Auditoria, SitioAnalizado, EtapaFlujo
 from src.services.pdf_report_service import PdfReportService
+from src.services.remediation_generator import RemediationGenerator
 
 router = APIRouter(prefix="/api/v1/audits", tags=["Reportes de Auditoría"])
 
@@ -128,6 +129,16 @@ async def download_audit_pdf(
                 "remediation_ticket": h.recomendacion
             })
 
+    tracker_domains = [ev.valor for ev in (auditoria.evidencias_rastreadores or []) if ev.tipo == "DOMINIO"]
+    tracker_cookies = [ev.valor for ev in (auditoria.evidencias_rastreadores or []) if ev.tipo == "COOKIE"]
+    custom_snippets = RemediationGenerator.generate_custom_snippets(
+        target_url=sitio_url,
+        tracker_domains=tracker_domains,
+        tracker_cookies=tracker_cookies,
+        findings=findings_list,
+        pilares=pilares_dict,
+    )
+
     audit_payload = {
         "target_url": sitio_url,
         "page_load_status": auditoria.page_load_status,
@@ -135,7 +146,8 @@ async def download_audit_pdf(
         "score": auditoria.score if auditoria.score is not None else 0,
         "verdict_summary": auditoria.resumen,
         "pilares": pilares_dict,
-        "findings": findings_list
+        "findings": findings_list,
+        "custom_snippets": custom_snippets,
     }
 
     if auditoria.etapas_flujo:
