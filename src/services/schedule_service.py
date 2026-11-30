@@ -264,6 +264,7 @@ class ScheduleService:
                     pdf_bytes=pdf_bytes,
                     download_url=download_url,
                     comparison=comparison,
+                    custom_snippets=new_audit_result.get("custom_snippets"),
                 )
 
                 # Actualizar estado de la tarea programada

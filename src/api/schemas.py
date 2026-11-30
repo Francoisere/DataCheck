@@ -205,6 +205,46 @@ class SiteHistoryResponse(BaseModel):
     timeline: List[SiteHistoryItem] = Field(default_factory=list, description="Línea de tiempo de auditorías ordenadas descendentemente")
 
 
+class CustomRemediationSnippet(BaseModel):
+    """Parche de código personalizado generado dinámicamente según las evidencias del sitio."""
+    id: str = Field(..., description="Identificador único del parche (ej: PATCH-GTM-CONSENT)")
+    title: str = Field(..., description="Título descriptivo del parche")
+    category: str = Field(..., description="Categoría: TRACKERS | COOKIES | FORMULARIOS | PRIVACIDAD")
+    language: str = Field(default="html", description="Lenguaje del bloque de código (html, javascript)")
+    priority: str = Field(default="ALTA", description="Prioridad de remediación (ALTA | MEDIA)")
+    description: str = Field(..., description="Explicación técnica breve del parche")
+    affected_items: List[str] = Field(default_factory=list, description="Dominios, cookies o rutas inyectadas en el parche")
+    code: str = Field(..., description="Bloque de código listo para copiar y pegar")
+
+
+class DirectoryStats(BaseModel):
+    """Métricas agregadas de cumplimiento nacional del directorio público."""
+    total_sites_audited: int = Field(0, description="Total de dominios distintos con auditoría válida")
+    compliance_rate_percent: float = Field(0.0, description="Porcentaje de sitios con dictamen APROBADO")
+    rejected_rate_percent: float = Field(0.0, description="Porcentaje de sitios con dictamen RECHAZADO")
+    observations_rate_percent: float = Field(0.0, description="Porcentaje de sitios CON_OBSERVACIONES")
+    top_trackers: List[str] = Field(default_factory=list, description="Rastreadores más frecuentemente detectados")
+
+
+class DirectorySiteItem(BaseModel):
+    """Resumen público de un dominio auditado (Privacy by Design: sin correos ni query params)."""
+    domain: str = Field(..., description="Dominio canónico auditado")
+    audit_count: int = Field(..., description="Cantidad total de auditorías válidas registradas")
+    last_audited_at: str = Field(..., description="Fecha y hora ISO 8601 de la última auditoría válida")
+    latest_verdict: str = Field(..., description="Último dictamen obtenido")
+    latest_score: int = Field(..., description="Último puntaje global (0-100)")
+    detected_trackers_count: int = Field(0, description="Cantidad de rastreadores/cookies detectados en la última auditoría")
+
+
+class DirectoryResponse(BaseModel):
+    """Respuesta paginada del Directorio Público de Sitios Auditados."""
+    stats: DirectoryStats
+    total_items: int = Field(0, description="Total de dominios que coinciden con el filtro aplicado")
+    limit: int = Field(20, description="Límite de ítems por página")
+    offset: int = Field(0, description="Desplazamiento de paginación")
+    items: List[DirectorySiteItem] = Field(default_factory=list, description="Listado de sitios auditados")
+
+
 class ScanResponse(BaseModel):
     audit_id: Optional[str] = Field(None, description="Identificador único UUID de la auditoría en PostgreSQL")
     target_url: str = Field(..., description="URL normalizada y auditada")
@@ -214,6 +254,7 @@ class ScanResponse(BaseModel):
     verdict_summary: str = Field(..., description="Resumen ejecutivo del dictamen")
     pilares: Dict[str, PilarScore] = Field(..., description="Desglose por los 3 pilares legales auditables")
     findings: List[RemediationFinding] = Field(..., description="Lista de evidencias técnicas y tickets de remediación")
+    custom_snippets: List[CustomRemediationSnippet] = Field(default_factory=list, description="Parches de código personalizados listos para copiar")
     technical_raw: Optional[Dict[str, Any]] = Field(None, description="Metadatos técnicos complementarios")
     consent_banner_audit: Optional[ConsentBannerAudit] = Field(None, description="Resultado de la detección de banner de consentimiento")
     frames_audit: Optional[FramesAudit] = Field(None, description="Resultado del análisis de frames e iframes")

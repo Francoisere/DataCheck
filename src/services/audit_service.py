@@ -25,6 +25,7 @@ from src.db.models import (
 )
 from src.db.repositories.audit_repository import AuditRepository
 from src.services.comparison_service import ComparisonService
+from src.services.remediation_generator import RemediationGenerator
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,17 @@ class AuditService:
             f["articulo_ley"] = citation.articulo_ley
             f["principio_vulnerado"] = citation.principio_vulnerado
             f["sancion_estimada"] = citation.sancion_estimada
+
+        # 3.5. Generar snippets y parches personalizados según trackers/cookies detectados
+        tracker_audit_raw = scan_raw.get("tracker_audit") or {}
+        audit_result["custom_snippets"] = RemediationGenerator.generate_custom_snippets(
+            target_url=normalized_url,
+            tracker_domains=tracker_audit_raw.get("detected_tracker_domains", []),
+            tracker_cookies=tracker_audit_raw.get("detected_tracker_cookies", []),
+            findings=audit_result.get("findings", []),
+            pilares=audit_result.get("pilares", {}),
+            consent_banner_audit=audit_result.get("consent_banner_audit"),
+        )
 
         # 4. Persistencia relacional (si la sesión está disponible)
         if db_session:

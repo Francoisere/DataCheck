@@ -90,6 +90,22 @@ def validate_ssrf(hostname: str) -> None:
         pass
 
 
+def is_ssrf_safe_host(hostname: str) -> bool:
+    """
+    Valida en tiempo real que un hostname no resuelva a IPs privadas, loopback o metadatos cloud (OBS-04).
+    Sin caché DNS (@lru_cache ni diccionario en memoria) para prevenir ataques de DNS Rebinding (TOCTOU).
+    """
+    if not hostname or not hostname.strip():
+        return False
+    try:
+        validate_ssrf(hostname.strip().lower())
+        return True
+    except ValueError:
+        return False
+    except Exception:
+        return False
+
+
 def sanitize_url(raw_url: str, check_ssrf: bool = True) -> Tuple[str, str]:
     """
     Sanitiza y normaliza una URL entrante.

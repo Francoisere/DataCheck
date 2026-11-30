@@ -56,22 +56,15 @@ class TrafficCapture:
 
 
 logger = logging.getLogger(__name__)
-_SSRF_HOST_CACHE: Dict[str, bool] = {}
 
 
 def is_ssrf_safe_host(hostname: str) -> bool:
-    """Valida y cachea resoluciones de host en O(1) para no bloquear el event loop (N3)."""
-    cleaned = hostname.strip().lower()
-    if cleaned in _SSRF_HOST_CACHE:
-        return _SSRF_HOST_CACHE[cleaned]
-    try:
-        from src.core.sanitizer import validate_ssrf
-        validate_ssrf(cleaned)
-        _SSRF_HOST_CACHE[cleaned] = True
-        return True
-    except Exception:
-        _SSRF_HOST_CACHE[cleaned] = False
-        return False
+    """
+    Valida en tiempo real que el host no resuelva a IPs privadas/internas (OBS-04).
+    Sin caché DNS para mitigar ataques TOCTOU / DNS Rebinding en el interceptor page.route.
+    """
+    from src.core.sanitizer import is_ssrf_safe_host as _live_is_ssrf_safe_host
+    return _live_is_ssrf_safe_host(hostname)
 
 
 async def block_non_get_route(route, request=None) -> None:

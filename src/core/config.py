@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     # Intervalo de sondeo del scheduler en segundos (default: cada 30 segundos)
     SCHEDULER_CHECK_INTERVAL_SECONDS: int = 30
 
+    # Rate Limiting en producción (OBS-05)
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_DOMAIN_WINDOW_SECONDS: int = 60
+    RATE_LIMIT_IP_MAX_REQUESTS: int = 5
+    RATE_LIMIT_IP_WINDOW_SECONDS: int = 3600
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
