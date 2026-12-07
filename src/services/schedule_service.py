@@ -10,8 +10,8 @@ Cumple con RF-SCHED-03, RF-SCHED-04, RF-SCHED-05, RF-SCHED-06 y RNF-PRIV-01:
 import asyncio
 import logging
 import uuid
-from datetime import timedelta
-from typing import List, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Dict, Any, List, Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,29 +19,144 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from src.db.session import AsyncSessionLocal
-from src.db.models import AuditoriaProgramada, Auditoria, SitioAnalizado, utc_now
+from src.db.models import AuditoriaProgramada, Auditoria, Hallazgo, SitioAnalizado, utc_now
+from src.db.repositories.audit_repository import AuditRepository
 from src.services.audit_service import AuditService
 from src.services.comparison_service import ComparisonService
 from src.services.email_service import EmailService
 from src.services.pdf_report_service import PdfReportService
+from src.services.remediation_generator import RemediationGenerator
 
 logger = logging.getLogger(__name__)
 
+VALID_INTERVAL_MODES = {
+    "INSTANT_NOW",
+    "PROD_7_DAYS",
+    "PROD_15_DAYS",
+    "PROD_30_DAYS",
+    "CUSTOM_DATE",
+    "DEMO_2_MIN",
+}
+
 
 class ScheduleService:
+    @classmethod
+    async def _dispatch_instant_diagnostic(
+        cls,
+        db: AsyncSession,
+        auditoria: Auditoria,
+        to_email: str,
+        base_url: Optional[str] = None,
+    ) -> bool:
+        """
+        Construye el informe PDF y envía de forma instantánea el diagnóstico actual
+        al correo indicado sin esperar una nueva ejecución en segundo plano.
+        """
+        sitio_url = auditoria.sitio.url_normalizada if auditoria.sitio else "https://sitio.cl/"
+
+        pilares_dict: Dict[str, Any] = {}
+        findings_list: List[Dict[str, Any]] = []
+        for rp in (getattr(auditoria, "resultados_pilares", None) or []):
+            pilares_dict[rp.pilar.lower()] = {
+                "status": rp.estado,
+                "score": rp.puntaje,
+                "max_score": rp.puntaje_max,
+            }
+            h_stmt = select(Hallazgo).where(Hallazgo.resultado_pilar_id == rp.id)
+            h_res = await db.execute(h_stmt)
+            for h in h_res.scalars().all():
+                findings_list.append({
+                    "pilar": rp.pilar,
+                    "status": h.severidad,
+                    "title": h.titulo,
+                    "detail": h.detalle,
+                    "technical_raw": h.technical_raw,
+                    "remediation_ticket": h.recomendacion,
+                })
+
+        evidencias = getattr(auditoria, "evidencias_rastreadores", None) or []
+        tracker_domains = [ev.valor for ev in evidencias if ev.tipo == "DOMINIO"]
+        tracker_cookies = [ev.valor for ev in evidencias if ev.tipo == "COOKIE"]
+
+        custom_snippets = RemediationGenerator.generate_custom_snippets(
+            target_url=sitio_url,
+            tracker_domains=tracker_domains,
+            tracker_cookies=tracker_cookies,
+            findings=findings_list,
+            pilares=pilares_dict,
+        )
+
+        comparison = None
+        previous_verdict = auditoria.verdict
+        previous_score = int(auditoria.score or 0)
+        try:
+            if getattr(auditoria, "sitio_id", None) and getattr(auditoria, "ejecutada_en", None):
+                prev_audit = await AuditRepository.get_previous_valid_audit(
+                    db=db,
+                    sitio_id=auditoria.sitio_id,
+                    current_executed_at=auditoria.ejecutada_en,
+                    current_audit_id=auditoria.id,
+                )
+                if prev_audit is not None:
+                    comparison = ComparisonService.compare_audits(
+                        current_audit=auditoria,
+                        previous_audit=prev_audit,
+                    )
+                    previous_verdict = prev_audit.verdict
+                    previous_score = int(prev_audit.score or 0)
+        except Exception as ce:
+            logger.debug(f"No se pudo calcular comparativa previa para envío instantáneo: {ce}")
+
+        audit_payload = {
+            "target_url": sitio_url,
+            "page_load_status": auditoria.page_load_status,
+            "verdict": auditoria.verdict,
+            "score": int(auditoria.score or 0),
+            "verdict_summary": auditoria.resumen or "",
+            "pilares": pilares_dict,
+            "findings": findings_list,
+            "custom_snippets": custom_snippets,
+            "comparison": comparison,
+        }
+
+        pdf_bytes = None
+        try:
+            pdf_bytes = PdfReportService.generate_pdf_report(audit_payload).getvalue()
+        except Exception as pe:
+            logger.warning(f"No se pudo generar PDF para envío instantáneo {auditoria.id}: {pe}")
+
+        pdf_url = f"{base_url.rstrip('/')}/api/v1/audits/{auditoria.id}/pdf" if base_url else f"/api/v1/audits/{auditoria.id}/pdf"
+
+        return await EmailService.send_audit_notification(
+            to_email=to_email,
+            target_url=sitio_url,
+            verdict=auditoria.verdict,
+            score=int(auditoria.score or 0),
+            previous_verdict=previous_verdict,
+            previous_score=previous_score,
+            verdict_summary=auditoria.resumen or "",
+            findings_count=len(findings_list),
+            pdf_bytes=pdf_bytes,
+            download_url=pdf_url,
+            comparison=comparison,
+            custom_snippets=custom_snippets,
+            pilares=pilares_dict,
+            is_instant_diagnostic=True,
+        )
+
     @classmethod
     async def create_schedule(
         cls,
         db: AsyncSession,
         audit_id: str,
         email: str,
-        interval_mode: str = "DEMO_2_MIN"
+        interval_mode: str = "INSTANT_NOW",
+        custom_scheduled_at: Optional[str] = None,
+        base_url: Optional[str] = None,
     ) -> AuditoriaProgramada:
         """
-        Registra una re-evaluación programada en estado PENDIENTE.
-        - Valida formato UUID y correo electrónico.
-        - Valida que la auditoría exista y tenga veredicto RECHAZADO o CON_OBSERVACIONES.
-        - Calcula proxima_ejecucion_en (2 minutos para DEMO_2_MIN, 15 días para PROD_15_DAYS).
+        Registra un envío inmediato de diagnóstico (INSTANT_NOW) o una re-evaluación
+        programada en estado PENDIENTE (PROD_7_DAYS, PROD_15_DAYS, PROD_30_DAYS, CUSTOM_DATE, DEMO_2_MIN).
         """
         # 1. Validación de UUID
         try:
@@ -61,16 +176,23 @@ class ScheduleService:
             )
 
         # 3. Validación de intervalo
-        if interval_mode not in ("DEMO_2_MIN", "PROD_15_DAYS"):
+        if interval_mode not in VALID_INTERVAL_MODES:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Modo de intervalo inválido: '{interval_mode}'. Use 'DEMO_2_MIN' o 'PROD_15_DAYS'."
+                detail=(
+                    f"Modo de intervalo inválido: '{interval_mode}'. "
+                    "Use 'INSTANT_NOW', 'PROD_7_DAYS', 'PROD_15_DAYS', 'PROD_30_DAYS' o 'CUSTOM_DATE'."
+                )
             )
 
         # 4. Consulta de auditoría previa
         stmt = (
             select(Auditoria)
-            .options(selectinload(Auditoria.sitio))
+            .options(
+                selectinload(Auditoria.sitio),
+                selectinload(Auditoria.resultados_pilares),
+                selectinload(Auditoria.evidencias_rastreadores),
+            )
             .where(Auditoria.id == val_uuid)
         )
         res = await db.execute(stmt)
@@ -82,17 +204,84 @@ class ScheduleService:
                 detail=f"No se encontró ninguna auditoría con ID: {audit_id}"
             )
 
-        # 5. Validación de veredicto
+        now = utc_now()
+
+        # 5. Caso A: Envío instantáneo del diagnóstico actual al correo (permitido para cualquier veredicto)
+        if interval_mode == "INSTANT_NOW":
+            await cls._dispatch_instant_diagnostic(
+                db=db,
+                auditoria=auditoria,
+                to_email=clean_email,
+                base_url=base_url,
+            )
+            schedule = AuditoriaProgramada(
+                sitio_id=auditoria.sitio_id,
+                ultima_auditoria_id=auditoria.id,
+                email_notificacion=clean_email,
+                intervalo_tipo="INSTANT_NOW",
+                proxima_ejecucion_en=now,
+                estado="COMPLETADA",
+                ejecutado_en=now,
+                nueva_auditoria_id=auditoria.id,
+            )
+            db.add(schedule)
+            await db.commit()
+            await db.refresh(schedule)
+
+            stmt_refresh = (
+                select(AuditoriaProgramada)
+                .options(selectinload(AuditoriaProgramada.sitio))
+                .where(AuditoriaProgramada.id == schedule.id)
+            )
+            res_refresh = await db.execute(stmt_refresh)
+            refreshed_schedule = res_refresh.scalar_one()
+            logger.info(f"Diagnóstico instantáneo enviado y registrado con ID: {schedule.id}")
+            return refreshed_schedule
+
+        # 6. Caso B: Re-auditoría futura (solo sitios con brechas: RECHAZADO o CON_OBSERVACIONES)
         if auditoria.verdict not in ("RECHAZADO", "CON_OBSERVACIONES"):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Solo se pueden programar re-evaluaciones para sitios con veredicto RECHAZADO o CON_OBSERVACIONES."
             )
 
-        # 6. Cálculo de fecha de ejecución
-        now = utc_now()
+        # 7. Cálculo de fecha de ejecución
         if interval_mode == "DEMO_2_MIN":
             next_run = now + timedelta(minutes=2)
+        elif interval_mode == "PROD_7_DAYS":
+            next_run = now + timedelta(days=7)
+        elif interval_mode == "PROD_15_DAYS":
+            next_run = now + timedelta(days=15)
+        elif interval_mode == "PROD_30_DAYS":
+            next_run = now + timedelta(days=30)
+        elif interval_mode == "CUSTOM_DATE":
+            if not custom_scheduled_at or not custom_scheduled_at.strip():
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Debe seleccionar una fecha y hora personalizada para el modo CUSTOM_DATE."
+                )
+            try:
+                parsed_dt = datetime.fromisoformat(custom_scheduled_at.strip().replace("Z", "+00:00"))
+                if parsed_dt.tzinfo is None:
+                    parsed_dt = parsed_dt.replace(tzinfo=timezone.utc)
+                else:
+                    parsed_dt = parsed_dt.astimezone(timezone.utc)
+            except ValueError:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="El formato de la fecha personalizada no es válido (use ISO 8601)."
+                )
+            if parsed_dt <= now + timedelta(seconds=30):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="La fecha personalizada debe ser posterior a la hora actual."
+                )
+            if parsed_dt > now + timedelta(days=365):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="La fecha personalizada no puede superar los 365 días desde hoy."
+                )
+            next_run = parsed_dt
         else:
             next_run = now + timedelta(days=15)
 
@@ -265,6 +454,7 @@ class ScheduleService:
                     download_url=download_url,
                     comparison=comparison,
                     custom_snippets=new_audit_result.get("custom_snippets"),
+                    pilares=new_audit_result.get("pilares"),
                 )
 
                 # Actualizar estado de la tarea programada
