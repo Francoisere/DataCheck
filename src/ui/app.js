@@ -950,15 +950,30 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         syncExpandAll();
 
-        // Condicional de re-auditoría programada (RF-SCHED-01)
-        if (data.verdict === "RECHAZADO" || data.verdict === "CON_OBSERVACIONES") {
+        // Card de envío instantáneo de diagnóstico y re-auditoría programada
+        if (data.verdict !== "NO_ACCESIBLE") {
             scheduleCard.hidden = false;
             scheduleSuccess.hidden = true;
             scheduleForm.hidden = false;
+
+            const allowFutureReaudit = data.verdict === "RECHAZADO" || data.verdict === "CON_OBSERVACIONES";
+            const instantRadio = scheduleForm.querySelector('input[name="interval_mode"][value="INSTANT_NOW"]');
+            if (instantRadio) instantRadio.checked = true;
+
+            scheduleForm.querySelectorAll('[data-reaudit-only="true"]').forEach((labelEl) => {
+                const inp = labelEl.querySelector("input");
+                if (inp) inp.disabled = !allowFutureReaudit;
+                labelEl.classList.toggle("is-disabled", !allowFutureReaudit);
+                labelEl.title = allowFutureReaudit
+                    ? ""
+                    : "Disponible para sitios con observaciones o rechazados";
+            });
+
+            if (typeof syncScheduleModeUI === "function") syncScheduleModeUI();
             setScheduleBusy(false);
 
             if (!data.audit_id) {
-                scheduleError.textContent = "Aviso: La auditoría se ejecutó en modo sin persistencia (la base de datos no devolvió un ID), por lo que no es posible calendarizar una re-auditoría automática. Por favor reintenta el escaneo.";
+                scheduleError.textContent = "Aviso: La auditoría se ejecutó en modo sin persistencia (la base de datos no devolvió un ID), por lo que no es posible enviar ni calendarizar el correo. Por favor reintenta el escaneo.";
                 scheduleError.hidden = false;
                 btnSchedule.disabled = true;
             } else {
@@ -1130,18 +1145,83 @@ document.addEventListener("DOMContentLoaded", () => {
     const scheduleCard = $("schedule-card");
     const scheduleForm = $("schedule-form");
     const scheduleEmail = $("schedule-email");
+    const scheduleCustomWrap = $("schedule-custom-wrap");
+    const scheduleCustomDate = $("schedule-custom-date");
     const btnSchedule = $("btn-schedule");
     const scheduleBtnIcon = $("schedule-btn-icon");
     const scheduleBtnLabel = $("schedule-btn-label");
     const scheduleSuccess = $("schedule-success");
+    const scheduleSuccessTitle = $("schedule-success-title");
     const scheduleSuccessDesc = $("schedule-success-desc");
+    const btnScheduleAgain = $("btn-schedule-again");
     const scheduleError = $("schedule-error");
 
+    function formatLocalDatetimeInput(dateObj) {
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}T${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
+    }
+
+    function getSelectedIntervalMode() {
+        const modeInput = document.querySelector('input[name="interval_mode"]:checked');
+        return modeInput ? modeInput.value : "INSTANT_NOW";
+    }
+
+    function syncScheduleModeUI() {
+        const mode = getSelectedIntervalMode();
+        const isInstant = mode === "INSTANT_NOW";
+        const isCustom = mode === "CUSTOM_DATE";
+
+        if (scheduleCustomWrap) {
+            scheduleCustomWrap.hidden = !isCustom;
+            if (isCustom && scheduleCustomDate) {
+                const minDt = new Date(Date.now() + 2 * 60 * 1000);
+                scheduleCustomDate.min = formatLocalDatetimeInput(minDt);
+                if (!scheduleCustomDate.value) {
+                    const defaultDt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+                    defaultDt.setSeconds(0, 0);
+                    scheduleCustomDate.value = formatLocalDatetimeInput(defaultDt);
+                }
+            }
+        }
+
+        if (scheduleBtnIcon && !scheduleBtnIcon.classList.contains("spin")) {
+            scheduleBtnIcon.innerHTML = `<use href="#${isInstant ? "i-mail" : "i-calendar"}"/>`;
+        }
+        if (scheduleBtnLabel && !btnSchedule.disabled) {
+            scheduleBtnLabel.textContent = isInstant
+                ? "Enviar diagnóstico al correo"
+                : "Programar re-auditoría";
+        }
+    }
+
     function setScheduleBusy(busy) {
+        const isInstant = getSelectedIntervalMode() === "INSTANT_NOW";
         btnSchedule.disabled = busy;
-        scheduleBtnIcon.innerHTML = `<use href="#${busy ? "i-loader" : "i-calendar"}"/>`;
+        scheduleBtnIcon.innerHTML = `<use href="#${busy ? "i-loader" : (isInstant ? "i-mail" : "i-calendar")}"/>`;
         scheduleBtnIcon.classList.toggle("spin", busy);
-        scheduleBtnLabel.textContent = busy ? "Programando..." : "Programar re-auditoría";
+        if (busy) {
+            scheduleBtnLabel.textContent = isInstant ? "Enviando diagnóstico..." : "Programando...";
+        } else {
+            scheduleBtnLabel.textContent = isInstant ? "Enviar diagnóstico al correo" : "Programar re-auditoría";
+        }
+    }
+
+    if (scheduleForm) {
+        scheduleForm.addEventListener("change", (ev) => {
+            if (ev.target && ev.target.name === "interval_mode") {
+                scheduleError.hidden = true;
+                syncScheduleModeUI();
+            }
+        });
+    }
+
+    if (btnScheduleAgain) {
+        btnScheduleAgain.addEventListener("click", () => {
+            scheduleSuccess.hidden = true;
+            scheduleForm.hidden = false;
+            scheduleError.hidden = true;
+            syncScheduleModeUI();
+        });
     }
 
     async function handleScheduleSubmit(e) {
@@ -1150,7 +1230,7 @@ document.addEventListener("DOMContentLoaded", () => {
         scheduleSuccess.hidden = true;
 
         if (!lastReport || !lastReport.audit_id) {
-            scheduleError.textContent = "No se puede programar: la auditoría actual no posee un ID de registro guardado en la base de datos (PostgreSQL).";
+            scheduleError.textContent = "No se puede continuar: la auditoría actual no posee un ID de registro guardado en la base de datos (PostgreSQL).";
             scheduleError.hidden = false;
             return;
         }
@@ -1162,8 +1242,28 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        const modeInput = document.querySelector('input[name="interval_mode"]:checked');
-        const interval_mode = modeInput ? modeInput.value : "DEMO_2_MIN";
+        const interval_mode = getSelectedIntervalMode();
+        const payload = {
+            audit_id: lastReport.audit_id,
+            email: email,
+            interval_mode: interval_mode,
+        };
+
+        if (interval_mode === "CUSTOM_DATE") {
+            const rawVal = scheduleCustomDate ? scheduleCustomDate.value : "";
+            if (!rawVal) {
+                scheduleError.textContent = "Por favor selecciona una fecha y hora para programar la re-auditoría.";
+                scheduleError.hidden = false;
+                return;
+            }
+            const parsedDate = new Date(rawVal);
+            if (Number.isNaN(parsedDate.getTime()) || parsedDate.getTime() <= Date.now() + 30000) {
+                scheduleError.textContent = "La fecha y hora seleccionada debe ser posterior al momento actual.";
+                scheduleError.hidden = false;
+                return;
+            }
+            payload.custom_scheduled_at = parsedDate.toISOString();
+        }
 
         setScheduleBusy(true);
 
@@ -1171,25 +1271,27 @@ document.addEventListener("DOMContentLoaded", () => {
             const res = await fetch("/api/v1/schedules", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    audit_id: lastReport.audit_id,
-                    email: email,
-                    interval_mode: interval_mode
-                })
+                body: JSON.stringify(payload)
             });
 
             if (!res.ok) {
                 const err = await res.json().catch(() => ({ detail: res.statusText }));
-                throw new Error(typeof err.detail === "string" ? err.detail : "Error al calendarizar.");
+                throw new Error(typeof err.detail === "string" ? err.detail : "Error al procesar la solicitud.");
             }
 
             const data = await res.json();
-            const dateStr = new Date(data.scheduled_at).toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short" });
-            scheduleSuccessDesc.textContent = `${data.message} Próxima ejecución: ${dateStr}.`;
+            if (interval_mode === "INSTANT_NOW") {
+                if (scheduleSuccessTitle) scheduleSuccessTitle.textContent = "Diagnóstico enviado al correo";
+                scheduleSuccessDesc.textContent = `Se envió el diagnóstico y el informe PDF a ${data.email}.`;
+            } else {
+                const dateStr = new Date(data.scheduled_at).toLocaleString("es-CL", { dateStyle: "long", timeStyle: "short" });
+                if (scheduleSuccessTitle) scheduleSuccessTitle.textContent = "Re-auditoría programada";
+                scheduleSuccessDesc.textContent = `${data.message} Fecha programada: ${dateStr}.`;
+            }
             scheduleSuccess.hidden = false;
             scheduleForm.hidden = true;
         } catch (err) {
-            scheduleError.textContent = "No se pudo programar: " + err.message;
+            scheduleError.textContent = "No se pudo completar la acción: " + err.message;
             scheduleError.hidden = false;
         } finally {
             setScheduleBusy(false);

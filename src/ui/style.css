@@ -346,10 +346,19 @@ a { color: inherit; text-decoration: none; }
 }
 .schedule-radio-label:hover { border-color: var(--accent); }
 .schedule-radio-label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.schedule-radio-label.is-featured { grid-column: 1 / -1; }
+.schedule-radio-label.is-disabled { opacity: 0.48; cursor: not-allowed; }
+.schedule-radio-label.is-disabled:hover { border-color: var(--line); }
 .schedule-radio-label input { width: 16px; height: 16px; margin-top: 2px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
 .schedule-radio-text { display: flex; flex-direction: column; gap: 2px; }
 .schedule-radio-text strong { font-size: 14px; font-weight: 600; color: var(--ink); }
 .schedule-radio-text span { font-size: 13px; color: var(--muted); }
+.schedule-custom-wrap { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: var(--page); border: 1px solid var(--line); border-radius: 12px; }
+.schedule-custom-wrap input[type="datetime-local"] {
+    width: 100%; height: 42px; padding: 0 12px; font: inherit; font-size: 14px;
+    color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+}
+.schedule-custom-wrap input[type="datetime-local"]:focus { border-color: var(--accent); outline: none; }
 .schedule-form .btn-primary { width: 100%; height: 48px; padding: 0 24px; border-radius: 10px; }
 
 /* Barra de re-auditoría dentro de la comparativa */

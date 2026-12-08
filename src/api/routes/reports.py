@@ -59,6 +59,7 @@ async def generate_pdf_from_payload(payload: Dict[str, Any]):
 )
 async def download_audit_pdf(
     audit_id: str,
+    inline: bool = False,
     db: AsyncSession = Depends(get_db_session)
 ):
     """
@@ -190,11 +191,12 @@ async def download_audit_pdf(
 
     pdf_buffer = PdfReportService.generate_pdf_report(audit_payload)
     filename = f"DataCheck_Auditoria_{dominio}_{auditoria.id.hex[:8]}.pdf"
+    disposition = "inline" if inline else "attachment"
 
     return StreamingResponse(
         pdf_buffer,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"'
+            "Content-Disposition": f'{disposition}; filename="{filename}"'
         }
     )

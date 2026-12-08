@@ -9,6 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     PORT: int = 8000
+    PUBLIC_BASE_URL: str = "http://localhost:8000"
     SCAN_TIMEOUT_SECONDS: float = 25.0
     SCAN_PAGE_TIMEOUT_MS: int = 15000
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres_pass@localhost:5432/privacy_audit"

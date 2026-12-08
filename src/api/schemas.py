@@ -266,11 +266,19 @@ class ScanResponse(BaseModel):
 
 
 class ScheduleCreateRequest(BaseModel):
-    audit_id: str = Field(..., description="UUID de la auditoría reprobada previa")
+    audit_id: str = Field(..., description="UUID de la auditoría evaluada")
     email: str = Field(..., description="Correo electrónico para recibir los resultados")
     interval_mode: str = Field(
-        default="DEMO_2_MIN",
-        description="Modo de intervalo: 'DEMO_2_MIN' (2 minutos para demostración) o 'PROD_15_DAYS' (15 días)"
+        default="INSTANT_NOW",
+        description=(
+            "Modo de envío/intervalo: 'INSTANT_NOW' (envío inmediato del diagnóstico actual), "
+            "'PROD_7_DAYS' (7 días), 'PROD_15_DAYS' (15 días), 'PROD_30_DAYS' (30 días), "
+            "'CUSTOM_DATE' (fecha personalizada vía custom_scheduled_at) o 'DEMO_2_MIN' (legado)."
+        )
+    )
+    custom_scheduled_at: Optional[str] = Field(
+        default=None,
+        description="Fecha y hora ISO 8601 personalizada para ejecutar la re-auditoría (requerida si interval_mode='CUSTOM_DATE')"
     )
 
 
